@@ -1,0 +1,1591 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Музыкальная шкатулка ✨ — Для тебя</title>
+  <!-- Шрифты Cormorant Garamond, Caveat и Inter для премиальной типографики -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js r128 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            serif: ['Cormorant Garamond', 'Georgia', 'serif'],
+            script: ['Caveat', 'cursive'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #07050c;
+      color: #fdf8f5;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    #musicbox-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+      cursor: grab;
+    }
+
+    #musicbox-canvas:active,
+    #musicbox-canvas.dragging {
+      cursor: grabbing;
+    }
+
+    /* Атмосферная виньетка и мягкое свечение по углам */
+    .luxury-vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+      transition: background 1.2s ease;
+      background:
+        radial-gradient(circle at 50% 45%, rgba(251, 191, 36, 0.08), transparent 55%),
+        radial-gradient(circle at 18% 15%, rgba(244, 114, 182, 0.09), transparent 48%),
+        radial-gradient(circle at 85% 85%, rgba(129, 140, 248, 0.09), transparent 52%),
+        radial-gradient(circle at 50% 50%, transparent 45%, rgba(3, 2, 7, 0.72) 100%);
+    }
+
+    /* Стеклянные панели в стиле тёмного люкса */
+    .luxury-glass {
+      background: rgba(15, 11, 24, 0.68);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 226, 179, 0.18);
+      box-shadow:
+        0 20px 50px rgba(0, 0, 0, 0.62),
+        inset 0 1px 0 rgba(255, 243, 224, 0.18);
+    }
+
+    .luxury-glass-gold {
+      background: linear-gradient(145deg, rgba(28, 19, 36, 0.82), rgba(13, 9, 20, 0.86));
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(251, 191, 36, 0.34);
+      box-shadow:
+        0 24px 64px rgba(0, 0, 0, 0.7),
+        0 0 32px rgba(251, 191, 36, 0.12),
+        inset 0 1px 0 rgba(254, 240, 138, 0.25);
+    }
+
+    /* Горизонтальный скролл для кнопок треков на узких экранах */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    .custom-scroll::-webkit-scrollbar {
+      width: 4px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(251, 191, 36, 0.3);
+      border-radius: 9999px;
+    }
+
+    /* Анимация пульсации эквалайзера */
+    @keyframes eqBounce {
+      0%, 100% { transform: scaleY(0.32); }
+      50% { transform: scaleY(1); }
+    }
+    .eq-bar {
+      transform-origin: bottom;
+      animation: eqBounce 0.75s ease-in-out infinite;
+    }
+    .eq-paused .eq-bar {
+      animation-play-state: paused;
+      transform: scaleY(0.28);
+    }
+
+    /* Анимация появления карточки */
+    @keyframes modalReveal {
+      0% {
+        opacity: 0;
+        transform: translateY(16px) scale(0.96);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+    .modal-reveal {
+      animation: modalReveal 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+  </style>
+</head>
+<body>
+  <!-- 3D Холст музыкальной шкатулки -->
+  <canvas id="musicbox-canvas" aria-label="Интерактивная 3D музыкальная шкатулка"></canvas>
+  <div id="vignette-overlay" class="luxury-vignette"></div>
+
+  <!-- Верхний заголовок и статус -->
+  <header class="fixed top-0 left-0 right-0 z-20 p-3 sm:p-5 pointer-events-none">
+    <div class="max-w-5xl mx-auto flex items-center justify-between gap-2.5">
+      <div class="luxury-glass rounded-2xl px-3.5 py-2 sm:px-5 sm:py-2.5 pointer-events-auto flex items-center gap-3">
+        <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-amber-300/30 to-rose-400/20 border border-amber-300/35 flex items-center justify-center text-amber-200 text-base sm:text-lg shadow-inner">
+          🎶
+        </div>
+        <div>
+          <h1 class="font-serif text-lg sm:text-2xl font-semibold tracking-wide text-amber-50 leading-none">
+            Музыкальная шкатулка ✨
+          </h1>
+          <p class="text-[11px] sm:text-xs text-amber-100/70 mt-0.5">
+            Выбери мелодию · Потяни, чтобы рассмотреть
+          </p>
+        </div>
+      </div>
+
+      <!-- Кнопка открытия личного письма -->
+      <button
+        id="btn-open-letter"
+        type="button"
+        class="luxury-glass-gold hover:brightness-110 active:scale-95 transition-all duration-150 rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-2.5 pointer-events-auto flex items-center gap-2 text-xs sm:text-sm font-medium text-amber-100 cursor-pointer shrink-0"
+      >
+        <span>💌</span>
+        <span>Письмо для тебя</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Плавающая поэтическая карточка текущей мелодии (аккуратно сверху, не перекрывая центр шкатулки) -->
+  <aside
+    id="dedication-banner"
+    class="fixed top-[72px] sm:top-[84px] left-1/2 -translate-x-1/2 z-20 w-[92%] max-w-md pointer-events-none transition-all duration-500 opacity-0 -translate-y-2"
+  >
+    <div class="luxury-glass rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 pointer-events-auto relative overflow-hidden">
+      <div id="dedication-accent" class="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-amber-300 via-rose-300 to-amber-300"></div>
+
+      <div class="flex items-center justify-between gap-2 mb-1">
+        <div class="flex items-center gap-2">
+          <!-- Мини-эквалайзер -->
+          <div id="mini-eq" class="eq-paused flex items-end gap-[2px] h-3.5 w-3.5">
+            <span class="eq-bar w-[2.5px] h-full bg-amber-300 rounded-full" style="animation-delay: 0s"></span>
+            <span class="eq-bar w-[2.5px] h-full bg-rose-300 rounded-full" style="animation-delay: 0.2s"></span>
+            <span class="eq-bar w-[2.5px] h-full bg-amber-200 rounded-full" style="animation-delay: 0.38s"></span>
+          </div>
+          <span id="dedication-track-title" class="font-serif text-base sm:text-lg font-semibold text-amber-100">
+            Есенин
+          </span>
+        </div>
+        <span id="dedication-mood" class="text-[10px] sm:text-[11px] uppercase tracking-widest text-amber-200/70">
+          Тёплый вальс
+        </span>
+      </div>
+
+      <p id="dedication-text" class="text-xs sm:text-[13px] leading-relaxed text-stone-100/90">
+        Поэтическое посвящение для выбранной мелодии.
+      </p>
+    </div>
+  </aside>
+
+  <!-- Нижняя панель управления и выбора из 5 треков -->
+  <footer class="fixed bottom-0 left-0 right-0 z-20 p-3 sm:p-5 pointer-events-none">
+    <div class="max-w-3xl mx-auto flex flex-col items-center gap-2.5 pointer-events-auto">
+      <!-- Ряд из 5 пилюль-треков -->
+      <div
+        id="tracks-bar"
+        class="luxury-glass rounded-2xl p-1.5 w-full flex items-center justify-start sm:justify-center gap-1.5 overflow-x-auto no-scrollbar"
+        role="tablist"
+        aria-label="Выбор мелодии"
+      >
+        <!-- Кнопки треков рендерятся автоматически из SONGS_DATA -->
+      </div>
+
+      <!-- Кнопка Play/Pause + Подсказка клика по шкатулке -->
+      <div class="flex items-center justify-center gap-2.5">
+        <button
+          id="btn-play-pause"
+          type="button"
+          class="luxury-glass-gold hover:brightness-110 active:scale-95 transition-all duration-150 rounded-2xl px-5 py-2.5 sm:px-6 sm:py-3 text-xs sm:text-sm font-medium text-amber-50 flex items-center gap-2.5 cursor-pointer"
+        >
+          <span id="play-pause-icon" class="text-sm sm:text-base">▶</span>
+          <span id="play-pause-label">Открыть и включить</span>
+        </button>
+
+        <button
+          id="btn-next-track"
+          type="button"
+          class="luxury-glass hover:bg-white/10 active:scale-95 transition-all duration-150 rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 text-xs sm:text-sm text-amber-100/90 flex items-center gap-1.5 cursor-pointer"
+          title="Следующая мелодия"
+        >
+          <span>⏭</span>
+          <span class="hidden sm:inline">Дальше</span>
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Модальное окно с главным личным письмом ("Письмо для тебя 💌") -->
+  <section
+    id="letter-modal"
+    class="fixed inset-0 z-40 hidden items-center justify-center p-4 sm:p-6 bg-black/65 backdrop-blur-md"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="letter-heading"
+  >
+    <div class="luxury-glass-gold modal-reveal w-full max-w-lg rounded-3xl p-6 sm:p-8 relative overflow-hidden">
+      <!-- Декоративное угловое сияние -->
+      <div class="absolute -top-16 -right-16 w-44 h-44 rounded-full bg-amber-400/15 blur-2xl pointer-events-none"></div>
+      <div class="absolute -bottom-16 -left-16 w-44 h-44 rounded-full bg-rose-500/15 blur-2xl pointer-events-none"></div>
+
+      <div class="flex items-start justify-between gap-3 mb-4 relative">
+        <div>
+          <span id="letter-subtitle" class="text-[11px] uppercase tracking-[0.2em] text-amber-300/85 block">
+            Личное послание
+          </span>
+          <h2 id="letter-heading" class="font-serif text-2xl sm:text-3xl font-semibold text-amber-50 mt-0.5">
+            Для самой особенной ✨
+          </h2>
+        </div>
+
+        <button
+          id="btn-close-letter"
+          type="button"
+          aria-label="Закрыть письмо"
+          class="w-10 h-10 rounded-2xl bg-white/10 hover:bg-white/20 active:scale-95 transition flex items-center justify-center text-amber-100 cursor-pointer shrink-0"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div class="custom-scroll max-h-[55vh] overflow-y-auto pr-1 space-y-3.5 text-sm sm:text-base leading-relaxed text-stone-100/95 relative">
+        <div id="letter-body" class="space-y-3"></div>
+        <p id="letter-signature" class="font-script text-2xl sm:text-3xl text-amber-200 pt-2 text-right">
+          С теплом, для тебя 💛
+        </p>
+      </div>
+
+      <div class="mt-6 pt-4 border-t border-amber-200/15 flex items-center justify-between gap-3 relative">
+        <span class="text-xs text-amber-200/70">Музыка продолжает играть ✨</span>
+        <button
+          id="btn-letter-done"
+          type="button"
+          class="rounded-2xl px-5 py-2.5 text-xs sm:text-sm font-medium bg-gradient-to-r from-amber-400 via-amber-500 to-rose-400 text-stone-950 font-semibold hover:brightness-110 active:scale-95 transition shadow-lg shadow-amber-500/25 cursor-pointer"
+        >
+          Вернуться к шкатулке
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Уведомление об ошибках (вместо alert) -->
+  <div
+    id="toast-box"
+    class="fixed top-20 left-1/2 -translate-x-1/2 z-50 hidden luxury-glass rounded-2xl px-4 py-2.5 text-xs sm:text-sm text-rose-200"
+  ></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /**
+       * =========================================================================
+       * УДОБНЫЙ БЛОК НАСТРОЙКИ ПЕСЕН И ПОСЛАНИЙ (МОЖНО ЛЕГКО РЕДАКТИРОВАТЬ ПОД СЕБЯ)
+       * =========================================================================
+       * Каждый трек содержит:
+       * - id: уникальный ключ
+       * - title: название трека на кнопке и в карточке
+       * - mood: короткое настроение трека
+       * - dedication: тёплое мини-посвящение, которое появляется при включении песни
+       * - theme: цветовая палитра 3D-подсветки, крышки, камня и частиц
+       * - bpm: темп вращения цилиндра и мелодии
+       * - melody: массив нот [частота_Гц, длительность_в_долях] (0 = пауза)
+       */
+      const SONGS_DATA = [
+        {
+          id: 'esenin',
+          title: 'Есенин',
+          mood: 'Тёплый осенний вальс',
+          dedication:
+            'В этой мелодии — тихий вечер, золотой свет и та самая лёгкая грусть, от которой на душе становится по-настоящему тепло. Пусть рядом всегда будет человек, который понимает тебя без лишних слов.',
+          theme: {
+            primaryHex: '#fbbf24',     // Тёплый янтарь
+            secondaryHex: '#f59e0b',   // Осеннее золото
+            glowHex: '#fde68a',        // Мягкий свет свечи
+            velvetHex: '#5c1424',      // Глубокий бордовый бархат
+            gradientCss: 'from-amber-300 via-yellow-200 to-orange-300',
+          },
+          bpm: 118,
+          // Лирический ностальгический вальс в ля-миноре / до-мажоре (узнаваемый есенинский мотив)
+          melody: [
+            [329.63, 1], [440.00, 1], [523.25, 1],   // E4 A4 C5
+            [493.88, 2], [440.00, 1],                // B4 A4
+            [493.88, 1], [523.25, 1], [587.33, 1],   // B4 C5 D5
+            [659.25, 3],                             // E5
+            [659.25, 1], [698.46, 1], [659.25, 1],   // E5 F5 E5
+            [587.33, 2], [523.25, 1],                // D5 C5
+            [493.88, 1], [523.25, 1], [493.88, 1],   // B4 C5 B4
+            [440.00, 3],                             // A4
+            [392.00, 1], [493.88, 1], [587.33, 1],   // G4 B4 D5
+            [659.25, 2], [587.33, 1],                // E5 D5
+            [523.25, 1], [493.88, 1], [440.00, 1],   // C5 B4 A4
+            [493.88, 3],                             // B4
+            [523.25, 1], [493.88, 1], [440.00, 1],   // C5 B4 A4
+            [392.00, 1], [440.00, 1], [493.88, 1],   // G4 A4 B4
+            [440.00, 3], [0, 1],                     // A4 + пауза
+          ],
+        },
+        {
+          id: 'ballada',
+          title: 'Баллада',
+          mood: 'Лунная серебряная нежность',
+          dedication:
+            'Медленная, чистая и очень нежная мелодия — как ночное небо в звёздах. Даже когда между нами километры, стоит закрыть глаза — и кажется, что ты совсем рядом.',
+          theme: {
+            primaryHex: '#93c5fd',     // Серебристо-лунный голубой
+            secondaryHex: '#6366f1',   // Королевский индиго
+            glowHex: '#e0e7ff',        // Холодный лунный блик
+            velvetHex: '#231942',      // Полночный бархат
+            gradientCss: 'from-indigo-300 via-sky-200 to-slate-200',
+          },
+          bpm: 92,
+          // Нежная романтическая баллада в ми-миноре / соль-мажоре
+          melody: [
+            [329.63, 1.5], [493.88, 0.5], [587.33, 1], [659.25, 1], // E4 B4 D5 E5
+            [739.99, 2], [659.25, 1], [587.33, 1],                  // F#5 E5 D5
+            [493.88, 2.5], [440.00, 0.5], [493.88, 1],              // B4 A4 B4
+            [392.00, 3], [0, 1],                                    // G4
+            [440.00, 1.5], [523.25, 0.5], [659.25, 1], [783.99, 1], // A4 C5 E5 G5
+            [739.99, 2], [659.25, 1], [587.33, 1],                  // F#5 E5 D5
+            [659.25, 2], [587.33, 1], [493.88, 1],                  // E5 D5 B4
+            [659.25, 3], [0, 1],                                    // E5
+          ],
+        },
+        {
+          id: 'dikaya-lvitsa',
+          title: 'Дикая львица',
+          mood: 'Огненный характер и грация',
+          dedication:
+            'Яркая, смелая и ни на кого не похожая — в тебе есть та самая искра, от которой невозможно отвести взгляд. Никогда не прячь свой огонь и будь собой на все сто.',
+          theme: {
+            primaryHex: '#fb7185',     // Огненное розовое золото
+            secondaryHex: '#e11d48',   // Рубиновый акцент
+            glowHex: '#fecdd3',        // Тёплое сияние
+            velvetHex: '#590d22',      // Рубиновый бархат
+            gradientCss: 'from-rose-400 via-amber-300 to-red-400',
+          },
+          bpm: 138,
+          // Ритмичный уверенный мотив с восточно-танцевальным драйвом
+          melody: [
+            [440.00, 0.75], [440.00, 0.75], [523.25, 0.5], [659.25, 1], [587.33, 1], // A4 A4 C5 E5 D5
+            [523.25, 0.75], [493.88, 0.75], [440.00, 0.5], [493.88, 2],              // C5 B4 A4 B4
+            [523.25, 0.75], [523.25, 0.75], [587.33, 0.5], [698.46, 1], [659.25, 1], // C5 C5 D5 F5 E5
+            [587.33, 0.75], [523.25, 0.75], [493.88, 0.5], [659.25, 2],              // D5 C5 B4 E5
+            [880.00, 1], [783.99, 0.5], [698.46, 0.5], [659.25, 1], [587.33, 1],     // A5 G5 F5 E5 D5
+            [659.25, 0.75], [587.33, 0.75], [523.25, 0.5], [493.88, 1], [440.00, 1], // E5 D5 C5 B4 A4
+            [440.00, 2.5], [0, 1.5],
+          ],
+        },
+        {
+          id: 'eksponat',
+          title: 'Экспонат',
+          mood: 'Игривый шик и настроение',
+          dedication:
+            'Настоящий шедевр, который украшает собой любой день! Пусть поводов нарядиться, улыбнуться и покорить этот мир будет как можно больше.',
+          theme: {
+            primaryHex: '#f472b6',     // Розовое шампанское
+            secondaryHex: '#facc15',   // Неоновое золото
+            glowHex: '#fbcfe8',        // Искристый розовый
+            velvetHex: '#4a153b',      // Пурпурный бархат
+            gradientCss: 'from-pink-300 via-amber-200 to-fuchsia-300',
+          },
+          bpm: 132,
+          // Игривый, стильный, узнаваемый танцевальный мотив
+          melody: [
+            [659.25, 0.5], [659.25, 0.5], [783.99, 1], [659.25, 0.5], [587.33, 0.5], [523.25, 1], // E5 E5 G5 E5 D5 C5
+            [587.33, 0.5], [659.25, 0.5], [587.33, 1], [493.88, 2],                               // D5 E5 D5 B4
+            [659.25, 0.5], [659.25, 0.5], [783.99, 1], [880.00, 0.5], [783.99, 0.5], [659.25, 1], // E5 E5 G5 A5 G5 E5
+            [587.33, 0.5], [523.25, 0.5], [493.88, 1], [440.00, 2],                               // D5 C5 B4 A4
+            [523.25, 0.5], [587.33, 0.5], [659.25, 1], [783.99, 1], [880.00, 1],                  // C5 D5 E5 G5 A5
+            [783.99, 0.5], [659.25, 0.5], [587.33, 1], [659.25, 2], [0, 1],                       // G5 E5 D5 E5
+          ],
+        },
+        {
+          id: 'ya-tvoy-fanat',
+          title: 'Я твой фанат',
+          mood: 'Искренний светлый драйв',
+          dedication:
+            'Если бы существовал фан-клуб твоей улыбки и твоего вайба — я бы давно стоял в первом ряду. Спасибо за то, что делаешь каждый день ярче!',
+          theme: {
+            primaryHex: '#c084fc',     // Электрический фиолетовый
+            secondaryHex: '#f43f5e',   // Тёплая маджента-золото
+            glowHex: '#f3e8ff',        // Неоново-сиреневый блик
+            velvetHex: '#311042',      // Фиолетовый бархат
+            gradientCss: 'from-purple-300 via-pink-300 to-amber-200',
+          },
+          bpm: 128,
+          // Светлый, воодушевляющий и душевный припевный мотив
+          melody: [
+            [523.25, 0.75], [659.25, 0.75], [783.99, 1.5], [659.25, 1], // C5 E5 G5 E5
+            [880.00, 1], [783.99, 1], [659.25, 2],                      // A5 G5 E5
+            [587.33, 0.75], [698.46, 0.75], [880.00, 1.5], [783.99, 1], // D5 F5 A5 G5
+            [698.46, 1], [659.25, 1], [587.33, 2],                      // F5 E5 D5
+            [523.25, 0.75], [659.25, 0.75], [783.99, 1], [1046.50, 1.5],// C5 E5 G5 C6
+            [987.77, 0.75], [880.00, 0.75], [783.99, 1.5], [659.25, 1], // B5 A5 G5 E5
+            [587.33, 1], [659.25, 1], [523.25, 2.5], [0, 1.5],          // D5 E5 C5
+          ],
+        },
+      ];
+
+      /**
+       * Главное письмо, открывающееся по кнопке "Письмо для тебя 💌".
+       * Можешь свободно поменять здесь заголовок, абзацы и подпись!
+       */
+      const FINAL_LETTER = {
+        subtitle: 'Секретное послание внутри шкатулки',
+        heading: 'Для тебя ✨',
+        paragraphs: [
+          'Я собрал эту маленькую музыкальную шкатулку специально для тебя — чтобы в любой момент, когда захочется улыбнуться или переключиться, ты могла открыть её и послушать эти пять мелодий.',
+          'Даже на расстоянии мне очень нравится общаться с тобой, ловить твоё настроение и видеть, как ты умеешь сделать обычный день особенным.',
+          'Пусть у тебя всегда будет повод радоваться, меньше усталости и побольше моментов, от которых внутри становится светло и легко. Я правда твой главный фанат!',
+        ],
+        signature: 'С теплом, для тебя 💛',
+      };
+
+      // =========================================================================
+      // ИНИЦИАЛИЗАЦИЯ UI И СОСТОЯНИЯ
+      // =========================================================================
+      const canvas = document.getElementById('musicbox-canvas');
+      const vignetteOverlay = document.getElementById('vignette-overlay');
+      const tracksBar = document.getElementById('tracks-bar');
+      const btnPlayPause = document.getElementById('btn-play-pause');
+      const playPauseIcon = document.getElementById('play-pause-icon');
+      const playPauseLabel = document.getElementById('play-pause-label');
+      const btnNextTrack = document.getElementById('btn-next-track');
+
+      const dedicationBanner = document.getElementById('dedication-banner');
+      const dedicationAccent = document.getElementById('dedication-accent');
+      const dedicationTrackTitle = document.getElementById('dedication-track-title');
+      const dedicationMood = document.getElementById('dedication-mood');
+      const dedicationText = document.getElementById('dedication-text');
+      const miniEq = document.getElementById('mini-eq');
+
+      const btnOpenLetter = document.getElementById('btn-open-letter');
+      const letterModal = document.getElementById('letter-modal');
+      const btnCloseLetter = document.getElementById('btn-close-letter');
+      const btnLetterDone = document.getElementById('btn-letter-done');
+      const letterSubtitle = document.getElementById('letter-subtitle');
+      const letterHeading = document.getElementById('letter-heading');
+      const letterBody = document.getElementById('letter-body');
+      const letterSignature = document.getElementById('letter-signature');
+      const toastBox = document.getElementById('toast-box');
+
+      let currentSongIndex = 0;
+      let isPlaying = false;
+      let isLidOpen = false;
+      let lidAngle = 0; // 0 = закрыта, ~1.42 рад = красиво приоткрыта
+
+      // Заполняем контент личного письма из FINAL_LETTER
+      letterSubtitle.textContent = FINAL_LETTER.subtitle;
+      letterHeading.textContent = FINAL_LETTER.heading;
+      letterSignature.textContent = FINAL_LETTER.signature;
+      letterBody.innerHTML = '';
+      FINAL_LETTER.paragraphs.forEach((text) => {
+        const p = document.createElement('p');
+        p.textContent = text;
+        letterBody.appendChild(p);
+      });
+
+      function showToast(msg) {
+        toastBox.textContent = msg;
+        toastBox.classList.remove('hidden');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => toastBox.classList.add('hidden'), 3200);
+      }
+
+      // Создаём 5 пилюль-кнопок треков
+      const trackButtons = [];
+      SONGS_DATA.forEach((song, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('role', 'tab');
+        btn.className =
+          'px-3.5 py-2 sm:px-4 sm:py-2 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap transition-all duration-200 cursor-pointer flex items-center gap-1.5 shrink-0';
+        btn.innerHTML = `<span class="w-2 h-2 rounded-full transition-transform" style="background:${song.theme.primaryHex}"></span><span>${song.title}</span>`;
+        btn.addEventListener('click', () => {
+          selectAndPlaySong(idx, true);
+        });
+        tracksBar.appendChild(btn);
+        trackButtons.push(btn);
+      });
+
+      // =========================================================================
+      // ПРОЦЕДУРНЫЙ СИНТЕЗАТОР МУЗЫКАЛЬНОЙ ШКАТУЛКИ (WEB AUDIO API)
+      // =========================================================================
+      let audioCtx = null;
+      let masterGain = null;
+      let delayNode = null;
+      let delayFeedback = null;
+      let noteTimerId = null;
+      let currentNoteStep = 0;
+      let notePulseEnergy = 0; // Импульс при каждой сыгранной ноте для анимации и частиц
+
+      function ensureAudioContext() {
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (!AudioContextClass) {
+            showToast('Браузер не поддерживает Web Audio API.');
+            return false;
+          }
+          audioCtx = new AudioContextClass();
+
+          masterGain = audioCtx.createGain();
+          masterGain.gain.value = 0.42;
+
+          // Мягкое эхо-реверберация шкатулки
+          delayNode = audioCtx.createDelay(1.0);
+          delayNode.delayTime.value = 0.28;
+
+          delayFeedback = audioCtx.createGain();
+          delayFeedback.gain.value = 0.28;
+
+          const delayFilter = audioCtx.createBiquadFilter();
+          delayFilter.type = 'lowpass';
+          delayFilter.frequency.value = 2600;
+
+          delayNode.connect(delayFilter);
+          delayFilter.connect(delayFeedback);
+          delayFeedback.connect(delayNode);
+
+          masterGain.connect(audioCtx.destination);
+          delayFilter.connect(audioCtx.destination);
+        }
+
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        return true;
+      }
+
+      /**
+       * Синтезирует хрустальный металлический щипок язычка музыкальной шкатулки (челеста / колокольчик).
+       */
+      function playMusicBoxTine(freq, durationSec) {
+        if (!audioCtx || !masterGain || freq <= 0) return;
+
+        const now = audioCtx.currentTime;
+
+        // Основной тон + 2-я и 4-я металлические гармоники для эффекта стального язычка
+        const oscFund = audioCtx.createOscillator();
+        const oscHarm1 = audioCtx.createOscillator();
+        const oscPing = audioCtx.createOscillator();
+
+        oscFund.type = 'sine';
+        oscFund.frequency.setValueAtTime(freq, now);
+
+        oscHarm1.type = 'triangle';
+        oscHarm1.frequency.setValueAtTime(freq * 2, now);
+
+        oscPing.type = 'sine';
+        oscPing.frequency.setValueAtTime(freq * 4.02, now);
+
+        // Огибающая основного тона
+        const envFund = audioCtx.createGain();
+        envFund.gain.setValueAtTime(0.0001, now);
+        envFund.gain.linearRampToValueAtTime(0.38, now + 0.008);
+        envFund.gain.exponentialRampToValueAtTime(0.0008, now + Math.max(1.35, durationSec * 2.1));
+
+        // Огибающая 2-й гармоники
+        const envHarm1 = audioCtx.createGain();
+        envHarm1.gain.setValueAtTime(0.0001, now);
+        envHarm1.gain.linearRampToValueAtTime(0.11, now + 0.006);
+        envHarm1.gain.exponentialRampToValueAtTime(0.0005, now + 0.75);
+
+        // Короткий кристальный звон при ударе штифта о зубец гребёнки
+        const envPing = audioCtx.createGain();
+        envPing.gain.setValueAtTime(0.0001, now);
+        envPing.gain.linearRampToValueAtTime(0.065, now + 0.003);
+        envPing.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+
+        oscFund.connect(envFund);
+        oscHarm1.connect(envHarm1);
+        oscPing.connect(envPing);
+
+        envFund.connect(masterGain);
+        envHarm1.connect(masterGain);
+        envPing.connect(masterGain);
+
+        envFund.connect(delayNode);
+        envHarm1.connect(delayNode);
+
+        oscFund.start(now);
+        oscHarm1.start(now);
+        oscPing.start(now);
+
+        const stopTime = now + 2.4;
+        oscFund.stop(stopTime);
+        oscHarm1.stop(stopTime);
+        oscPing.stop(stopTime);
+
+        // Визуальный отклик в 3D-сцене: вспышка частиц и лёгкий импульс центральной скульптуры
+        notePulseEnergy = 1.0;
+        spawnNoteParticles(SONGS_DATA[currentSongIndex].theme);
+      }
+
+      function stopMelodyLoop() {
+        if (noteTimerId !== null) {
+          clearTimeout(noteTimerId);
+          noteTimerId = null;
+        }
+      }
+
+      function scheduleNextNote() {
+        if (!isPlaying) return;
+
+        const song = SONGS_DATA[currentSongIndex];
+        const melody = song.melody;
+        const [freq, beats] = melody[currentNoteStep % melody.length];
+        const beatDurationSec = 60 / song.bpm;
+        const stepDurationSec = beats * beatDurationSec;
+
+        if (freq > 0) {
+          playMusicBoxTine(freq, stepDurationSec);
+        }
+
+        currentNoteStep = (currentNoteStep + 1) % melody.length;
+        noteTimerId = setTimeout(scheduleNextNote, stepDurationSec * 1000);
+      }
+
+      // =========================================================================
+      // УПРАВЛЕНИЕ СОСТОЯНИЕМ ПЛЕЕРА И ИНТЕРФЕЙСОМ
+      // =========================================================================
+      function updateUIForSong(songIndex) {
+        const song = SONGS_DATA[songIndex];
+
+        // Подсвечиваем активную пилюлю трека
+        trackButtons.forEach((btn, i) => {
+          if (i === songIndex) {
+            btn.className =
+              'px-3.5 py-2 sm:px-4 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all duration-200 cursor-pointer flex items-center gap-1.5 shrink-0 bg-white/15 text-amber-50 border border-amber-300/45 shadow-md';
+          } else {
+            btn.className =
+              'px-3.5 py-2 sm:px-4 sm:py-2 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap transition-all duration-200 cursor-pointer flex items-center gap-1.5 shrink-0 text-stone-300/80 hover:text-white hover:bg-white/10 border border-transparent';
+          }
+        });
+
+        // Обновляем верхнюю карточку посвящения
+        dedicationTrackTitle.textContent = `«${song.title}»`;
+        dedicationMood.textContent = song.mood;
+        dedicationText.textContent = song.dedication;
+        dedicationAccent.className = `absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r ${song.theme.gradientCss}`;
+
+        // Обновляем атмосферу виньетки под палитру песни
+        vignetteOverlay.style.background = `
+          radial-gradient(circle at 50% 45%, ${song.theme.primaryHex}1c, transparent 56%),
+          radial-gradient(circle at 20% 20%, ${song.theme.secondaryHex}1a, transparent 48%),
+          radial-gradient(circle at 82% 82%, ${song.theme.primaryHex}14, transparent 52%),
+          radial-gradient(circle at 50% 50%, transparent 45%, rgba(3, 2, 7, 0.74) 100%)
+        `;
+
+        // Обновляем цвета 3D-материалов шкатулки
+        apply3DThemeColors(song.theme);
+      }
+
+      function setPlaybackState(shouldPlay) {
+        if (shouldPlay) {
+          if (!ensureAudioContext()) return;
+          isPlaying = true;
+          isLidOpen = true;
+          playPauseIcon.textContent = '⏸';
+          playPauseLabel.textContent = 'Пауза';
+          miniEq.classList.remove('eq-paused');
+          dedicationBanner.classList.remove('opacity-0', '-translate-y-2');
+          dedicationBanner.classList.add('opacity-100', 'translate-y-0');
+
+          stopMelodyLoop();
+          scheduleNextNote();
+        } else {
+          isPlaying = false;
+          stopMelodyLoop();
+          playPauseIcon.textContent = '▶';
+          playPauseLabel.textContent = 'Продолжить';
+          miniEq.classList.add('eq-paused');
+        }
+      }
+
+      function selectAndPlaySong(index, autoPlay = true) {
+        const normalizedIndex = (index + SONGS_DATA.length) % SONGS_DATA.length;
+        const isDifferentSong = normalizedIndex !== currentSongIndex;
+
+        currentSongIndex = normalizedIndex;
+        if (isDifferentSong) {
+          currentNoteStep = 0;
+        }
+
+        updateUIForSong(currentSongIndex);
+
+        if (autoPlay) {
+          setPlaybackState(true);
+        }
+      }
+
+      btnPlayPause.addEventListener('click', () => {
+        if (!isPlaying) {
+          selectAndPlaySong(currentSongIndex, true);
+        } else {
+          setPlaybackState(false);
+        }
+      });
+
+      btnNextTrack.addEventListener('click', () => {
+        selectAndPlaySong(currentSongIndex + 1, true);
+      });
+
+      // Модальное окно письма
+      function openLetterModal() {
+        letterModal.classList.remove('hidden');
+        letterModal.classList.add('flex');
+      }
+
+      function closeLetterModal() {
+        letterModal.classList.add('hidden');
+        letterModal.classList.remove('flex');
+      }
+
+      btnOpenLetter.addEventListener('click', openLetterModal);
+      btnCloseLetter.addEventListener('click', closeLetterModal);
+      btnLetterDone.addEventListener('click', closeLetterModal);
+      letterModal.addEventListener('click', (e) => {
+        if (e.target === letterModal) closeLetterModal();
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !letterModal.classList.contains('hidden')) {
+          closeLetterModal();
+        }
+      });
+
+      // =========================================================================
+      // 3D СЦЕНА ЮВЕЛИРНОЙ МУЗЫКАЛЬНОЙ ШКАТУЛКИ (THREE.JS)
+      // =========================================================================
+      let scene, camera, renderer;
+      let musicBoxRoot, lidPivot, brassCylinder, windingKeyGroup, centerpieceGroup;
+      let innerPointLight, rimPointLight, warmSpotLight;
+      let velvetMat, gemMat, haloMat, ringGlowMat;
+      let ambientStars, bokehParticles;
+      const dynamicParticles = [];
+      let particleTexture = null;
+
+      // Орбитальное вращение камеры (мышь / палец)
+      let isDragging = false;
+      let pointerStart = { x: 0, y: 0 };
+      let pointerLast = { x: 0, y: 0 };
+      let totalDragDist = 0;
+
+      let targetOrbitYaw = 0.36;
+      let targetOrbitPitch = 0.44;
+      let currentOrbitYaw = 0.36;
+      let currentOrbitPitch = 0.44;
+
+      const clock = new THREE.Clock();
+
+      /**
+       * Создаёт процедурную текстуру красного дерева / эбенового шпона для корпуса шкатулки.
+       */
+      function createLuxuryWoodTexture() {
+        const c = document.createElement('canvas');
+        c.width = 512;
+        c.height = 512;
+        const ctx = c.getContext('2d');
+
+        // Глубокий оттенок тёмного красного дерева
+        ctx.fillStyle = '#240f14';
+        ctx.fillRect(0, 0, 512, 512);
+
+        for (let y = 0; y < 512; y += 2) {
+          const wave = Math.sin(y * 0.045) * 14 + Math.cos(y * 0.12) * 5;
+          const tone = 24 + Math.floor(Math.sin(y * 0.08 + wave * 0.1) * 10);
+          ctx.fillStyle = `rgba(${tone + 26}, ${Math.max(6, tone - 6)}, ${Math.max(8, tone - 4)}, 0.45)`;
+          ctx.fillRect(0, y, 512, 2);
+        }
+
+        // Тонкие тёмные прожилки
+        ctx.strokeStyle = 'rgba(10, 3, 6, 0.32)';
+        ctx.lineWidth = 1.2;
+        for (let i = 0; i < 42; i++) {
+          ctx.beginPath();
+          const baseY = (i / 42) * 512;
+          ctx.moveTo(0, baseY);
+          for (let x = 0; x <= 512; x += 32) {
+            ctx.lineTo(x, baseY + Math.sin(x * 0.02 + i) * 6);
+          }
+          ctx.stroke();
+        }
+
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+      }
+
+      /**
+       * Создаёт процедурную текстуру мягкого светового блика для боке и частиц.
+       */
+      function createBokehTexture() {
+        const size = 128;
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const ctx = c.getContext('2d');
+        const half = size / 2;
+
+        const grad = ctx.createRadialGradient(half, half, 2, half, half, half);
+        grad.addColorStop(0.0, 'rgba(255, 255, 255, 1)');
+        grad.addColorStop(0.3, 'rgba(255, 240, 210, 0.72)');
+        grad.addColorStop(0.7, 'rgba(255, 210, 160, 0.18)');
+        grad.addColorStop(1.0, 'rgba(255, 210, 160, 0)');
+
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, size, size);
+
+        const tex = new THREE.CanvasTexture(c);
+        tex.needsUpdate = true;
+        return tex;
+      }
+
+      /**
+       * Создаёт объёмную 3D-форму сердца для центральной скульптуры.
+       */
+      function createHeartGeometry() {
+        const shape = new THREE.Shape();
+        const x = 0, y = 0;
+        shape.moveTo(x, y + 0.14);
+        shape.bezierCurveTo(x, y + 0.14, x - 0.03, y, x - 0.16, y);
+        shape.bezierCurveTo(x - 0.34, y, x - 0.34, y + 0.22, x - 0.34, y + 0.22);
+        shape.bezierCurveTo(x - 0.34, y + 0.35, x - 0.2, y + 0.48, x, y + 0.62);
+        shape.bezierCurveTo(x + 0.2, y + 0.48, x + 0.34, y + 0.35, x + 0.34, y + 0.22);
+        shape.bezierCurveTo(x + 0.34, y + 0.22, x + 0.34, y, x + 0.16, y);
+        shape.bezierCurveTo(x + 0.05, y, x, y + 0.14, x, y + 0.14);
+
+        const extrudeSettings = {
+          depth: 0.14,
+          bevelEnabled: true,
+          bevelSegments: 5,
+          steps: 2,
+          bevelSize: 0.045,
+          bevelThickness: 0.045,
+        };
+
+        const geo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
+        geo.center();
+        // Переворачиваем, чтобы остриё сердца смотрело вниз
+        geo.rotateZ(Math.PI);
+        return geo;
+      }
+
+      /**
+       * Обновляет цветовую тему 3D-материалов шкатулки при переключении песни.
+       */
+      function apply3DThemeColors(theme) {
+        if (!scene) return;
+        const primary = new THREE.Color(theme.primaryHex);
+        const secondary = new THREE.Color(theme.secondaryHex);
+        const velvet = new THREE.Color(theme.velvetHex);
+
+        if (velvetMat) velvetMat.color.copy(velvet);
+        if (gemMat) {
+          gemMat.color.copy(primary);
+          gemMat.emissive.copy(secondary);
+        }
+        if (haloMat) haloMat.color.copy(primary);
+        if (ringGlowMat) ringGlowMat.color.copy(primary);
+        if (innerPointLight) innerPointLight.color.copy(primary);
+        if (rimPointLight) rimPointLight.color.copy(secondary);
+      }
+
+      /**
+       * Выпускает искры и светящиеся частицы из шкатулки в такт каждой сыгранной ноте.
+       */
+      function spawnNoteParticles(theme) {
+        if (!musicBoxRoot || !particleTexture) return;
+
+        const count = 7;
+        const colorA = new THREE.Color(theme.primaryHex);
+        const colorB = new THREE.Color(theme.glowHex);
+
+        for (let i = 0; i < count; i++) {
+          const mat = new THREE.SpriteMaterial({
+            map: particleTexture,
+            color: i % 2 === 0 ? colorA : colorB,
+            transparent: true,
+            opacity: 0.95,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          });
+
+          const sprite = new THREE.Sprite(mat);
+          const scale = 0.14 + Math.random() * 0.16;
+          sprite.scale.set(scale, scale, 1);
+
+          sprite.position.set(
+            (Math.random() - 0.5) * 1.35,
+            0.35 + Math.random() * 0.25,
+            (Math.random() - 0.5) * 0.85
+          );
+
+          musicBoxRoot.add(sprite);
+
+          dynamicParticles.push({
+            sprite,
+            vx: (Math.random() - 0.5) * 0.45,
+            vy: 0.65 + Math.random() * 0.75,
+            vz: (Math.random() - 0.5) * 0.45,
+            life: 0,
+            maxLife: 1.1 + Math.random() * 0.65,
+            initialScale: scale,
+          });
+        }
+      }
+
+      /**
+       * Строит детальную 3D-модель ювелирной музыкальной шкатулки.
+       */
+      function buildMusicBoxModel() {
+        musicBoxRoot = new THREE.Group();
+        scene.add(musicBoxRoot);
+
+        const woodTex = createLuxuryWoodTexture();
+
+        // PBR-материалы: лакированное красное дерево, матовое золото, бархат, хрусталь
+        const woodMat = new THREE.MeshStandardMaterial({
+          map: woodTex,
+          color: 0x4a1c24,
+          roughness: 0.26,
+          metalness: 0.12,
+        });
+
+        const goldMat = new THREE.MeshStandardMaterial({
+          color: 0xf6c967,
+          roughness: 0.22,
+          metalness: 0.88,
+        });
+
+        const steelMat = new THREE.MeshStandardMaterial({
+          color: 0xdbeafe,
+          roughness: 0.18,
+          metalness: 0.92,
+        });
+
+        velvetMat = new THREE.MeshStandardMaterial({
+          color: 0x5c1424,
+          roughness: 0.92,
+          metalness: 0.02,
+        });
+
+        const glassMat = new THREE.MeshPhysicalMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.24,
+          roughness: 0.08,
+          metalness: 0.05,
+          reflectivity: 0.95,
+          side: THREE.DoubleSide,
+        });
+
+        // 1. Нижний корпус шкатулки (стенки + дно + бархатная подкладка)
+        const boxW = 2.9;
+        const boxH = 0.82;
+        const boxD = 2.05;
+        const wallT = 0.16;
+
+        // Дно корпуса
+        const bottomMesh = new THREE.Mesh(new THREE.BoxGeometry(boxW, 0.16, boxD), woodMat);
+        bottomMesh.position.y = -boxH / 2 + 0.08;
+        musicBoxRoot.add(bottomMesh);
+
+        // 4 стенки шкатулки
+        const frontWall = new THREE.Mesh(new THREE.BoxGeometry(boxW, boxH, wallT), woodMat);
+        frontWall.position.set(0, 0, boxD / 2 - wallT / 2);
+        musicBoxRoot.add(frontWall);
+
+        const backWall = new THREE.Mesh(new THREE.BoxGeometry(boxW, boxH, wallT), woodMat);
+        backWall.position.set(0, 0, -boxD / 2 + wallT / 2);
+        musicBoxRoot.add(backWall);
+
+        const leftWall = new THREE.Mesh(
+          new THREE.BoxGeometry(wallT, boxH, boxD - wallT * 2),
+          woodMat
+        );
+        leftWall.position.set(-boxW / 2 + wallT / 2, 0, 0);
+        musicBoxRoot.add(leftWall);
+
+        const rightWall = new THREE.Mesh(
+          new THREE.BoxGeometry(wallT, boxH, boxD - wallT * 2),
+          woodMat
+        );
+        rightWall.position.set(boxW / 2 - wallT / 2, 0, 0);
+        musicBoxRoot.add(rightWall);
+
+        // Бархатная внутренняя подушка
+        const velvetBed = new THREE.Mesh(
+          new THREE.BoxGeometry(boxW - wallT * 2.05, 0.34, boxD - wallT * 2.05),
+          velvetMat
+        );
+        velvetBed.position.y = -0.14;
+        musicBoxRoot.add(velvetBed);
+
+        // Золотая окантовка по верхнему и нижнему периметру + 4 ювелирные ножки
+        const topTrim = new THREE.Mesh(
+          new THREE.BoxGeometry(boxW + 0.06, 0.055, boxD + 0.06),
+          goldMat
+        );
+        topTrim.position.y = boxH / 2;
+        musicBoxRoot.add(topTrim);
+
+        const baseTrim = new THREE.Mesh(
+          new THREE.BoxGeometry(boxW + 0.12, 0.08, boxD + 0.12),
+          goldMat
+        );
+        baseTrim.position.y = -boxH / 2;
+        musicBoxRoot.add(baseTrim);
+
+        const footPositions = [
+          [-boxW / 2 + 0.12, -boxH / 2 - 0.08, boxD / 2 - 0.12],
+          [boxW / 2 - 0.12, -boxH / 2 - 0.08, boxD / 2 - 0.12],
+          [-boxW / 2 + 0.12, -boxH / 2 - 0.08, -boxD / 2 + 0.12],
+          [boxW / 2 - 0.12, -boxH / 2 - 0.08, -boxD / 2 + 0.12],
+        ];
+        const footGeo = new THREE.SphereGeometry(0.11, 18, 18);
+        footPositions.forEach(([fx, fy, fz]) => {
+          const foot = new THREE.Mesh(footGeo, goldMat);
+          foot.position.set(fx, fy, fz);
+          musicBoxRoot.add(foot);
+        });
+
+        // Угловые золотые накладки (филигрань)
+        const cornerGeo = new THREE.CylinderGeometry(0.055, 0.055, boxH + 0.04, 16);
+        const cornerCoords = [
+          [-boxW / 2, 0, boxD / 2],
+          [boxW / 2, 0, boxD / 2],
+          [-boxW / 2, 0, -boxD / 2],
+          [boxW / 2, 0, -boxD / 2],
+        ];
+        cornerCoords.forEach(([cx, cy, cz]) => {
+          const pillar = new THREE.Mesh(cornerGeo, goldMat);
+          pillar.position.set(cx, cy, cz);
+          musicBoxRoot.add(pillar);
+        });
+
+        // Золотая замочная накладка спереди
+        const claspPlate = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.05), goldMat);
+        claspPlate.position.set(0, boxH / 2 - 0.06, boxD / 2 + 0.02);
+        musicBoxRoot.add(claspPlate);
+
+        // 2. ВНУТРЕННИЙ МЕХАНИЗМ: латунный цилиндр со штифтами + гребёнка
+        const mechGroup = new THREE.Group();
+        mechGroup.position.set(-0.62, 0.14, 0.05);
+        musicBoxRoot.add(mechGroup);
+
+        // Латунная пластина-основание механизма
+        const mechPlate = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.05, 1.15), goldMat);
+        mechPlate.position.y = -0.1;
+        mechGroup.add(mechPlate);
+
+        // Вращающийся золотой барабан (цилиндр) со штифтами
+        brassCylinder = new THREE.Group();
+        brassCylinder.position.set(-0.14, 0.08, 0);
+        mechGroup.add(brassCylinder);
+
+        const drumMesh = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.16, 0.16, 0.78, 28),
+          goldMat
+        );
+        brassCylinder.add(drumMesh);
+
+        // Выступающие штифты на поверхности цилиндра
+        const pinGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.055, 8);
+        pinGeo.rotateZ(Math.PI / 2);
+        for (let p = 0; p < 54; p++) {
+          const angle = (p / 54) * Math.PI * 2 * 3 + (p % 5) * 0.4;
+          const py = ((p / 54) - 0.5) * 0.68;
+          const pin = new THREE.Mesh(pinGeo, steelMat);
+          pin.position.set(Math.cos(angle) * 0.172, py, Math.sin(angle) * 0.172);
+          pin.rotation.y = -angle;
+          brassCylinder.add(pin);
+        }
+
+        // Металлическая гребёнка с зубцами рядом с цилиндром
+        const combBase = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.07, 0.8), goldMat);
+        combBase.position.set(0.24, 0.05, 0);
+        mechGroup.add(combBase);
+
+        const tineGeo = new THREE.BoxGeometry(0.22, 0.014, 0.022);
+        for (let t = 0; t < 16; t++) {
+          const tz = ((t / 15) - 0.5) * 0.72;
+          const tine = new THREE.Mesh(tineGeo, steelMat);
+          tine.position.set(0.12, 0.085, tz);
+          mechGroup.add(tine);
+        }
+
+        // 3. ЦЕНТРАЛЬНАЯ ЗЕРКАЛЬНАЯ СЦЕНА И ВРАЩАЮЩЕЕСЯ ЮВЕЛИРНОЕ СЕРДЦЕ
+        centerpieceGroup = new THREE.Group();
+        centerpieceGroup.position.set(0.55, 0.12, 0.02);
+        musicBoxRoot.add(centerpieceGroup);
+
+        // Зеркальный пьедестал
+        const pedestalBase = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.46, 0.52, 0.1, 36),
+          goldMat
+        );
+        centerpieceGroup.add(pedestalBase);
+
+        const mirrorDisc = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.41, 0.41, 0.02, 36),
+          steelMat
+        );
+        mirrorDisc.position.y = 0.055;
+        centerpieceGroup.add(mirrorDisc);
+
+        // Светящееся кольцо вокруг пьедестала
+        ringGlowMat = new THREE.MeshBasicMaterial({
+          color: 0xfbbf24,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.7,
+        });
+        const haloRing = new THREE.Mesh(new THREE.RingGeometry(0.43, 0.47, 48), ringGlowMat);
+        haloRing.rotation.x = -Math.PI / 2;
+        haloRing.position.y = 0.07;
+        centerpieceGroup.add(haloRing);
+
+        // Тонкий золотой шпиль и парящее хрустально-золотое сердце
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.025, 0.34, 16), goldMat);
+        stem.position.y = 0.22;
+        centerpieceGroup.add(stem);
+
+        const heartGeo = createHeartGeometry();
+        gemMat = new THREE.MeshPhysicalMaterial({
+          color: 0xfbbf24,
+          emissive: 0xf59e0b,
+          emissiveIntensity: 0.45,
+          roughness: 0.1,
+          metalness: 0.25,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.08,
+        });
+
+        const heartMesh = new THREE.Mesh(heartGeo, gemMat);
+        heartMesh.position.y = 0.56;
+        heartMesh.scale.setScalar(0.95);
+        centerpieceGroup.add(heartMesh);
+
+        // Ореол свечения вокруг центральной скульптуры
+        haloMat = new THREE.SpriteMaterial({
+          map: particleTexture,
+          color: 0xfbbf24,
+          transparent: true,
+          opacity: 0.55,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const centerHalo = new THREE.Sprite(haloMat);
+        centerHalo.position.set(0, 0.56, 0);
+        centerHalo.scale.set(1.35, 1.35, 1);
+        centerpieceGroup.add(centerHalo);
+
+        // 4. БОКОВОЙ ЗАВОДНОЙ КЛЮЧИК (КРУТИТСЯ ПРИ ИГРЕ)
+        windingKeyGroup = new THREE.Group();
+        windingKeyGroup.position.set(boxW / 2 + 0.04, 0.02, 0);
+        musicBoxRoot.add(windingKeyGroup);
+
+        const keyShaft = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.035, 0.035, 0.28, 16),
+          goldMat
+        );
+        keyShaft.rotation.z = Math.PI / 2;
+        keyShaft.position.x = 0.14;
+        windingKeyGroup.add(keyShaft);
+
+        const keyBowLeft = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.024, 12, 24), goldMat);
+        keyBowLeft.position.set(0.28, 0.09, 0);
+        keyBowLeft.rotation.y = Math.PI / 2;
+        windingKeyGroup.add(keyBowLeft);
+
+        const keyBowRight = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.024, 12, 24), goldMat);
+        keyBowRight.position.set(0.28, -0.09, 0);
+        keyBowRight.rotation.y = Math.PI / 2;
+        windingKeyGroup.add(keyBowRight);
+
+        // 5. ОТКИДНАЯ КРЫШКА СО СТЕКЛОМ И ЗОЛОТОЙ РАМОЙ (ШАРНИР СЗАДИ)
+        lidPivot = new THREE.Group();
+        lidPivot.position.set(0, boxH / 2 + 0.02, -boxD / 2 + 0.04);
+        musicBoxRoot.add(lidPivot);
+
+        const lidFrameGroup = new THREE.Group();
+        lidFrameGroup.position.set(0, 0.08, boxD / 2 - 0.04);
+        lidPivot.add(lidFrameGroup);
+
+        const lidH = 0.16;
+        // Деревянный и золотой обод крышки
+        const lidFront = new THREE.Mesh(new THREE.BoxGeometry(boxW + 0.04, lidH, 0.16), woodMat);
+        lidFront.position.set(0, 0, boxD / 2 - 0.08);
+        lidFrameGroup.add(lidFront);
+
+        const lidBack = new THREE.Mesh(new THREE.BoxGeometry(boxW + 0.04, lidH, 0.16), woodMat);
+        lidBack.position.set(0, 0, -boxD / 2 + 0.08);
+        lidFrameGroup.add(lidBack);
+
+        const lidLeft = new THREE.Mesh(
+          new THREE.BoxGeometry(0.16, lidH, boxD - 0.28),
+          woodMat
+        );
+        lidLeft.position.set(-boxW / 2 + 0.06, 0, 0);
+        lidFrameGroup.add(lidLeft);
+
+        const lidRight = new THREE.Mesh(
+          new THREE.BoxGeometry(0.16, lidH, boxD - 0.28),
+          woodMat
+        );
+        lidRight.position.set(boxW / 2 - 0.06, 0, 0);
+        lidFrameGroup.add(lidRight);
+
+        // Золотая рамка вокруг стеклянного окошка
+        const glassBorder = new THREE.Mesh(
+          new THREE.BoxGeometry(boxW - 0.22, 0.04, boxD - 0.22),
+          goldMat
+        );
+        glassBorder.position.y = lidH / 2;
+        lidFrameGroup.add(glassBorder);
+
+        // Прозрачное хрустальное стекло в крышке
+        const glassPane = new THREE.Mesh(
+          new THREE.BoxGeometry(boxW - 0.34, 0.025, boxD - 0.34),
+          glassMat
+        );
+        glassPane.position.y = lidH / 2 + 0.005;
+        lidFrameGroup.add(glassPane);
+
+        // Две золотые петли сзади
+        [-0.78, 0.78].forEach((hx) => {
+          const hinge = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.032, 0.032, 0.24, 14),
+            goldMat
+          );
+          hinge.rotation.z = Math.PI / 2;
+          hinge.position.set(hx, 0, 0);
+          lidPivot.add(hinge);
+        });
+      }
+
+      /**
+       * Создаёт атмосферный фон из звёзд и золотистого боке вокруг шкатулки.
+       */
+      function buildCosmicAtmosphere() {
+        // Далёкие звёзды
+        const starCount = 650;
+        const starPos = new Float32Array(starCount * 3);
+        for (let i = 0; i < starCount; i++) {
+          const i3 = i * 3;
+          const r = 10 + Math.random() * 18;
+          const theta = Math.random() * Math.PI * 2;
+          const phi = Math.acos(2 * Math.random() - 1);
+          starPos[i3] = r * Math.sin(phi) * Math.cos(theta);
+          starPos[i3 + 1] = r * Math.cos(phi);
+          starPos[i3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+        }
+
+        const starGeo = new THREE.BufferGeometry();
+        starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+        const starMat = new THREE.PointsMaterial({
+          color: 0xfffbeb,
+          size: 0.075,
+          transparent: true,
+          opacity: 0.75,
+          depthWrite: false,
+        });
+        ambientStars = new THREE.Points(starGeo, starMat);
+        scene.add(ambientStars);
+
+        // Тёплые плавающие огоньки боке вблизи шкатулки
+        const bokehCount = 90;
+        const bokehPos = new Float32Array(bokehCount * 3);
+        for (let i = 0; i < bokehCount; i++) {
+          const i3 = i * 3;
+          bokehPos[i3] = (Math.random() - 0.5) * 9.5;
+          bokehPos[i3 + 1] = (Math.random() - 0.35) * 6.5;
+          bokehPos[i3 + 2] = (Math.random() - 0.5) * 9.5;
+        }
+
+        const bokehGeo = new THREE.BufferGeometry();
+        bokehGeo.setAttribute('position', new THREE.BufferAttribute(bokehPos, 3));
+        const bokehMat = new THREE.PointsMaterial({
+          map: particleTexture,
+          color: 0xfde68a,
+          size: 0.24,
+          transparent: true,
+          opacity: 0.55,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        bokehParticles = new THREE.Points(bokehGeo, bokehMat);
+        scene.add(bokehParticles);
+      }
+
+      /**
+       * Адаптивная настройка камеры под мобильные телефоны и десктоп.
+       */
+      function handleResize() {
+        if (!camera || !renderer) return;
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const aspect = w / Math.max(h, 1);
+
+        camera.aspect = aspect;
+        // На узких экранах смартфонов отодвигаем камеру, чтобы шкатулка целиком влезала с запасом
+        if (aspect < 0.65) {
+          camera.userData.radius = 6.9;
+        } else if (aspect < 1.0) {
+          camera.userData.radius = 5.7;
+        } else {
+          camera.userData.radius = 4.65;
+        }
+
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      }
+
+      function initScene() {
+        try {
+          if (!window.THREE) {
+            showToast('Не удалось загрузить 3D-движок. Проверь интернет.');
+            return;
+          }
+
+          scene = new THREE.Scene();
+          scene.fog = new THREE.FogExp2(0x07050c, 0.045);
+
+          camera = new THREE.PerspectiveCamera(
+            42,
+            window.innerWidth / Math.max(window.innerHeight, 1),
+            0.1,
+            100
+          );
+          camera.userData.radius = 4.65;
+
+          renderer = new THREE.WebGLRenderer({
+            canvas: canvas,
+            antialias: true,
+            alpha: true,
+            powerPreference: 'high-performance',
+          });
+          renderer.setClearColor(0x07050c, 1);
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          renderer.toneMappingExposure = 1.18;
+
+          // Многослойное ювелирное освещение
+          const hemiLight = new THREE.HemisphereLight(0xfff1d6, 0x1e112a, 0.9);
+          scene.add(hemiLight);
+
+          warmSpotLight = new THREE.DirectionalLight(0xffedd5, 1.55);
+          warmSpotLight.position.set(3.5, 6.2, 4.5);
+          scene.add(warmSpotLight);
+
+          const backGoldLight = new THREE.DirectionalLight(0xfbbf24, 0.85);
+          backGoldLight.position.set(-4, 4, -4);
+          scene.add(backGoldLight);
+
+          // Внутренний свет шкатулки, загорающийся ярче при открытии крышки
+          innerPointLight = new THREE.PointLight(0xfbbf24, 1.4, 6.5);
+          innerPointLight.position.set(0.35, 0.75, 0.1);
+          scene.add(innerPointLight);
+
+          rimPointLight = new THREE.PointLight(0xf472b6, 1.1, 8);
+          rimPointLight.position.set(-2.5, 1.5, 2.5);
+          scene.add(rimPointLight);
+
+          particleTexture = createBokehTexture();
+          buildCosmicAtmosphere();
+          buildMusicBoxModel();
+
+          handleResize();
+          updateUIForSong(0);
+          animateScene();
+        } catch (err) {
+          showToast('Ошибка инициализации 3D-сцены.');
+        }
+      }
+
+      // =========================================================================
+      // УПРАВЛЕНИЕ ОРБИТОЙ КАМЕРЫ И ТАПОМ ПО ШКАТУЛКЕ
+      // =========================================================================
+      canvas.addEventListener('pointerdown', (e) => {
+        if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+        isDragging = true;
+        totalDragDist = 0;
+        pointerStart = { x: e.clientX, y: e.clientY };
+        pointerLast = { x: e.clientX, y: e.clientY };
+        canvas.classList.add('dragging');
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        if (!isDragging) return;
+        const dx = e.clientX - pointerLast.x;
+        const dy = e.clientY - pointerLast.y;
+        totalDragDist += Math.hypot(dx, dy);
+        pointerLast = { x: e.clientX, y: e.clientY };
+
+        targetOrbitYaw -= dx * 0.0075;
+        targetOrbitPitch = Math.max(0.14, Math.min(1.12, targetOrbitPitch + dy * 0.0055));
+      });
+
+      window.addEventListener('pointerup', (e) => {
+        if (!isDragging) return;
+        isDragging = false;
+        canvas.classList.remove('dragging');
+
+        // Короткий клик/тап по самой шкатулке запускает или ставит на паузу музыку
+        const moveDist = Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y);
+        if (moveDist < 9 && totalDragDist < 12) {
+          if (!isPlaying) {
+            selectAndPlaySong(currentSongIndex, true);
+          } else {
+            setPlaybackState(false);
+          }
+        }
+      });
+
+      window.addEventListener('pointercancel', () => {
+        isDragging = false;
+        canvas.classList.remove('dragging');
+      });
+
+      window.addEventListener('resize', handleResize);
+
+      // =========================================================================
+      // ГЛАВНЫЙ ЦИКЛ АНИМАЦИИ 3D-СЦЕНЫ
+      // =========================================================================
+      function animateScene() {
+        requestAnimationFrame(animateScene);
+        if (!renderer || !scene || !camera) return;
+
+        const dt = Math.min(clock.getDelta(), 0.05);
+        const elapsed = clock.getElapsedTime();
+
+        // Плавное демпфирование орбиты камеры + медленное кинематографичное покачивание
+        if (!isDragging) {
+          targetOrbitYaw += dt * (isPlaying ? 0.14 : 0.06);
+        }
+        currentOrbitYaw += (targetOrbitYaw - currentOrbitYaw) * 0.08;
+        currentOrbitPitch += (targetOrbitPitch - currentOrbitPitch) * 0.08;
+
+        const r = camera.userData.radius || 4.65;
+        camera.position.x = r * Math.cos(currentOrbitPitch) * Math.sin(currentOrbitYaw);
+        camera.position.y = r * Math.sin(currentOrbitPitch) + 0.15;
+        camera.position.z = r * Math.cos(currentOrbitPitch) * Math.cos(currentOrbitYaw);
+        camera.lookAt(0, 0.12, 0);
+
+        // Плавное открытие / прикрытие хрустально-золотой крышки
+        const desiredLidAngle = isLidOpen ? 1.38 : 0.0;
+        lidAngle += (desiredLidAngle - lidAngle) * 0.075;
+        if (lidPivot) {
+          lidPivot.rotation.x = -lidAngle;
+        }
+
+        // Интенсивность внутреннего свечения в зависимости от крышки и пульса нот
+        notePulseEnergy = Math.max(0, notePulseEnergy - dt * 2.4);
+        if (innerPointLight) {
+          const baseIntensity = isLidOpen ? 1.65 : 0.35;
+          innerPointLight.intensity = baseIntensity + notePulseEnergy * 1.15;
+        }
+
+        // Синхронное вращение латунного цилиндра, заводного ключика и центральной скульптуры
+        const song = SONGS_DATA[currentSongIndex];
+        const tempoFactor = song.bpm / 120;
+
+        if (isPlaying) {
+          if (brassCylinder) {
+            brassCylinder.rotation.y += dt * 1.9 * tempoFactor;
+          }
+          if (windingKeyGroup) {
+            windingKeyGroup.rotation.x -= dt * 2.2 * tempoFactor;
+          }
+          if (centerpieceGroup) {
+            centerpieceGroup.rotation.y += dt * 1.35 * tempoFactor;
+          }
+        } else if (centerpieceGroup) {
+          centerpieceGroup.rotation.y += dt * 0.22;
+        }
+
+        // Пульсация центральной ювелирной скульптуры в такт нотам
+        if (centerpieceGroup) {
+          const heartChild = centerpieceGroup.children[3];
+          const haloChild = centerpieceGroup.children[4];
+          if (heartChild) {
+            const s = 0.95 + notePulseEnergy * 0.14 + Math.sin(elapsed * 2.4) * 0.02;
+            heartChild.scale.setScalar(s);
+            heartChild.position.y = 0.56 + Math.sin(elapsed * 2.2) * 0.025;
+          }
+          if (haloChild) {
+            const hs = 1.35 + notePulseEnergy * 0.45;
+            haloChild.scale.set(hs, hs, 1);
+          }
+        }
+
+        // Лёгкое парение всей шкатулки в пространстве
+        if (musicBoxRoot) {
+          musicBoxRoot.position.y = Math.sin(elapsed * 1.3) * 0.045;
+        }
+
+        // Обновление вылетающих из шкатулки нотных искр
+        for (let i = dynamicParticles.length - 1; i >= 0; i--) {
+          const p = dynamicParticles[i];
+          p.life += dt;
+          if (p.life >= p.maxLife) {
+            musicBoxRoot.remove(p.sprite);
+            p.sprite.material.dispose();
+            dynamicParticles.splice(i, 1);
+            continue;
+          }
+
+          const progress = p.life / p.maxLife;
+          p.sprite.position.x += p.vx * dt;
+          p.sprite.position.y += p.vy * dt;
+          p.sprite.position.z += p.vz * dt;
+          p.sprite.material.opacity = (1 - progress) * 0.9;
+          const sc = p.initialScale * (1 - progress * 0.45);
+          p.sprite.scale.set(sc, sc, 1);
+        }
+
+        // Медленное вращение звёзд и боке
+        if (ambientStars) {
+          ambientStars.rotation.y = elapsed * 0.012;
+        }
+        if (bokehParticles) {
+          bokehParticles.rotation.y = -elapsed * 0.025;
+          bokehParticles.position.y = Math.sin(elapsed * 0.6) * 0.12;
+        }
+
+        renderer.render(scene, camera);
+      }
+
+      window.addEventListener('load', initScene);
+    })();
+  </script>
+</body>
+</html>
